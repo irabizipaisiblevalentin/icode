@@ -295,36 +295,13 @@ const server = Bun.serve({
       return json({ error: "Not found" }, 404)
     }
 
-    // ── Admin dashboard (served from public/) ─────────────────────────
-
-    if (path === "/admin" || path === "/admin/") {
-      return new Response(Bun.file(DASHBOARD_PATH), {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      })
-    }
-
-    if (path === "/index.css") {
-      const css = new URL("../public/index.css", import.meta.url).pathname
-      if (await Bun.file(css).exists()) {
-        return new Response(Bun.file(css), {
-          headers: { "Content-Type": mimeFor("index.css") },
-        })
-      }
-    }
-
     // ── Marketing website (root + SPA routes, served from www/) ───────
 
     const clean = path.replace(/^\/+/, "")
     if (clean !== "" && /\.\w+$/.test(clean)) {
-      const wwwAsset = new URL("../www/" + clean, import.meta.url).pathname
-      if (await Bun.file(wwwAsset).exists()) {
-        return new Response(Bun.file(wwwAsset), {
-          headers: { "Content-Type": mimeFor(clean) },
-        })
-      }
-      const publicAsset = new URL("../public/" + clean, import.meta.url).pathname
-      if (await Bun.file(publicAsset).exists()) {
-        return new Response(Bun.file(publicAsset), {
+      const asset = new URL("../www/" + clean, import.meta.url).pathname
+      if (await Bun.file(asset).exists()) {
+        return new Response(Bun.file(asset), {
           headers: { "Content-Type": mimeFor(clean) },
         })
       }
