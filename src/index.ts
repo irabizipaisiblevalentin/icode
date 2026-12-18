@@ -41,6 +41,17 @@ import {
 } from "./db"
 import { hitRateLimit } from "./rate-limit"
 import { sendTrialExpiryNotification } from "./notify"
+import {
+  PLANS,
+  signup,
+  login,
+  logout,
+  authState,
+  bearerToken,
+  registerDevice,
+  toPublicUser,
+} from "./accounts"
+import { startPayment, paymentStatus, handleBillingWebhook, listBillingPayments } from "./billing"
 
 const PORT = parseInt(process.env.PORT ?? "4097")
 const DASHBOARD_PATH = new URL("../public/index.html", import.meta.url).pathname
@@ -106,7 +117,87 @@ const server = Bun.serve({
       return new Response(null, { status: 204, headers: corsHeaders() })
     }
 
-    // ── Client API (no auth) ──────────────────────────────────────────
+    // ── Accounts, plans and in-app billing (v2) ──────────────────────
+
+    if (path === "/v1/plans" && method === "GET") {
+      return json({ plans: PLANS })
+    }
+
+    if (path === "/v1/auth/signup" && method === "POST") {
+      const limiter = hitRateLimit("auth:signup", 10, 60_000)
+      if (!limiter.allowed) return json({ ok: false, error: "Too many attempts. Try again shortly." }, 429)
+      const body = await parseBody<Parameters<typeof signup>[0]>(request)
+      const result = await signup(body)
+      return json(result, result.ok ? 201 : 400)
+    }
+
+    if (path === "/v1/auth/login" && method === "POST") {
+      const limiter = hitRateLimit("auth:login", 20, 60_000)
+      if (!limiter.allowed) return json({ ok: false, error: "Too many attempts. Try again shortly." }, 429)
+      const body = await parseBody<Parameters<typeof login>[0]>(request)
+      const result = await login(body)
+      return json(result, result.ok ? 200 : 401)
+    }
+
+    if (path === "/v1/auth/logout" && method === "POST") {
+      return json(await logout(bearerToken(request)))
+    }
+
+    if (path === "/v1/auth/me" && method === "GET") {
+      const auth = await authState(request)
+      if (!auth) return json({ ok: false, error: "Sign in to continue." }, 401)
+      return json({ ok: true, user: toPublicUser(auth.user), entitlement: auth.entitlement })
+    }
+
+    if (path === "/v1/billing/entitlement" && method === "POST") {
+      const auth = await authState(request)
+      if (!auth) return json({ ok: false, error: "Sign in to continue." }, 401)
+      const body = await parseBody<Record<string, string>>(request).catch(() => ({}))
+      await registerDevice(auth.user.id, body)
+      return json({
+        ok: true,
+        active: auth.entitlement.active,
+        plan: auth.entitlement.plan.id,
+        planDetails: auth.entitlement.plan,
+        status: auth.entitlement.status,
+        expiresAt: auth.entitlement.expiresAt,
+        daysLeft: auth.entitlement.daysLeft,
+        message: auth.entitlement.active ? `${auth.entitlement.plan.name} is active.` : "Your access has ended. Choose a plan to continue.",
+      })
+    }
+
+    if (path === "/v1/billing/start" && method === "POST") {
+      const auth = await authState(request)
+      if (!auth) return json({ ok: false, error: "Sign in to continue." }, 401)
+      const limiter = hitRateLimit("billing:start", 20, 60_000)
+      if (!limiter.allowed) return json({ ok: false, error: "Too many payment attempts. Try again shortly." }, 429)
+      const body = await parseBody<{ plan: string; method: "none" | "momo" | "nardopay"; phone?: string }>(request)
+      if (!["none", "momo", "nardopay"].includes(body.method)) {
+        return json({ ok: false, error: "Choose MoMo, card/bank via NardoPay, or the free trial." }, 400)
+      }
+      const result = await startPayment(auth.user.id, body)
+      return json(result, result.ok ? 200 : 400)
+    }
+
+    if (path === "/v1/billing/status" && method === "GET") {
+      const auth = await authState(request)
+      if (!auth) return json({ ok: false, error: "Sign in to continue." }, 401)
+      const paymentId = url.searchParams.get("paymentId")
+      if (!paymentId) return json({ ok: false, error: "Missing paymentId." }, 400)
+      return json(await paymentStatus(auth.user.id, paymentId))
+    }
+
+    if (path === "/v1/billing/webhook/momo" && method === "POST") {
+      const body = await parseBody<unknown>(request)
+      return json(await handleBillingWebhook("momo", request, body))
+    }
+
+    if (path === "/v1/billing/webhook/nardopay" && method === "POST") {
+      const body = await parseBody<unknown>(request)
+      return json(await handleBillingWebhook("nardopay", request, body))
+    }
+
+    // ── Client API (legacy compatibility) ────────────────────────────
 
     if (path === "/v1/passcode/validate" && method === "POST") {
       const body = await parseBody<ValidateRequest>(request)
@@ -179,7 +270,12 @@ const server = Bun.serve({
         return json({ entries: await listAuditLog() })
       }
 
-      // Payment requests
+      // New in-app billing sessions
+      if (path === "/v1/admin/billing/payments" && method === "GET") {
+        return json({ payments: await listBillingPayments() })
+      }
+
+      // Legacy payment requests
       if (path === "/v1/admin/payment-requests" && method === "GET") {
         return json({ requests: await listPaymentRequests() })
       }

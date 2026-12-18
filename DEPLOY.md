@@ -8,7 +8,17 @@ The server is a zero-dependency Bun + SQLite app in a single small container.
 | Variable | Required | Purpose |
 |---|---|---|
 | `ADMIN_TOKEN` | **Yes** | The password for your admin dashboard (`/admin`). Make it long and random. There is a weak default (`icode-admin-secret`) — you MUST set a real one. |
-| `WEBHOOK_SECRET` | **Yes** | Shared secret used by the payment form bridge to authenticate webhook submissions. No form data is accepted without it. |
+| `WEBHOOK_SECRET` | **Yes** | Shared secret used by the legacy payment form bridge. |
+| `BILLING_WEBHOOK_SECRET` | No | Shared secret for new billing webhooks (`x-webhook-token`). Falls back to `WEBHOOK_SECRET`. |
+| `BESOFT_API_KEY` | For MoMo | BeSoft API key (`X-API-Key`) — set as a secret, never in source. |
+| `BESOFT_API_SECRET` | For MoMo | BeSoft API secret (`X-API-Secret`). |
+| `BESOFT_API_BASE_URL` | No | Defaults to `https://payment.besoft.info/api/v1`. |
+| `BESOFT_MOMO_COLLECTION_METHOD` | No | Defaults to `mtn_momo_collection`. |
+| `BESOFT_MOMO_DISBURSEMENT_METHOD` | No | Defaults to `mtn_momo_disbursement`. |
+| `BESOFT_RECEIVING_PHONE` | No | Merchant MoMo number used as the settlement payee. |
+| `NARDOPAY_API_KEY` | For cards | NardoPay bearer key — set as a secret, never in source. |
+| `NARDOPAY_API_URL` | No | NardoPay hosted checkout-link endpoint. |
+| `NARDOPAY_STATUS_URL` | No | Optional status URL template with `{id}` placeholder. |
 | `ICODE_ACCESS_DURATION_DAYS` | No | How many days a new approved passcode lasts (default `30`). |
 | `NOTIFICATION_WEBHOOK_URL` | No | Optional outbound channel for delivering generated passcodes to users (e.g. a Telegram bot / email relay). Nothing is sent if unset. |
 | `NOTIFICATION_WEBHOOK_TOKEN` | No | Optional bearer token for the outbound notification channel. |
@@ -77,29 +87,33 @@ Admin dashboard: `https://<app>.fly.dev/admin`
 7. Tell me the public URL (e.g. `https://icode-control.up.railway.app`)
    and I'll rebuild all iCode platform binaries with it baked in, then republish.
 
-## Payment & access flow
+## Payment & access flow (primary)
 
 ```
-Pay 1,000 RWF (MTN MoMo 1787240 / BK Bank 100269073874, Paisible Valentin)
+iCode Desktop → signup (name, email, phone, password; optional username)
       ↓
-Fill the Google Form
+Choose plan: Free 3 weeks / 500 RWF per week / 2000 RWF per month
       ↓
-Apps Script bridge → POST /v1/webhook/form (x-webhook-token required)
+MoMo: phone number → BeSoft debit-credit → user confirms PIN on phone
+   OR
+Card/Bank: NardoPay hosted checkout link (no card data handled by iCode)
       ↓
-Payment Request created (PENDING)  · duplicate detected on same transaction ref
+Desktop polls /v1/billing/status (or provider webhook confirms)
       ↓
-Admin reviews payment in dashboard
+Entitlement activated for the account → iCode unlocks automatically
       ↓
-Admin clicks Approve
-      ↓
-Unique secure passcode generated (ICODE-XXXX-XXXX), linked to the request
-      ↓
-User enters passcode in iCode (CLI) or on the access page
-      ↓
-Server validates → access activated
+Same account signs in on another device → device activates automatically
 ```
 
-The admin ALWAYS reviews payments before approval. Submission alone never grants access.
+The old Google Form/manual passcode flow remains only as a compatibility/admin
+recovery path; the website no longer presents it and the desktop app no longer
+uses it as the primary activation method.
+
+For automatic NardoPay confirmation, configure a webhook in your NardoPay
+dashboard to `POST https://icode-s05p.onrender.com/v1/billing/webhook/nardopay`
+with header `x-webhook-token: $BILLING_WEBHOOK_SECRET`. If NardoPay only supplies
+a status endpoint, set `NARDOPAY_STATUS_URL` (use `{id}` as the payment-id
+placeholder) instead. The desktop app polls while the session is pending.
 
 ## Form bridge (Google Forms → backend)
 
@@ -120,7 +134,18 @@ Duplicate transaction references are flagged but never auto-approved.
 
 ## API routes
 
-Client (no auth):
+Accounts/billing (primary desktop flow):
+- `GET /v1/plans` — list the three plans
+- `POST /v1/auth/signup` — name, optional username, email, phone, password
+- `POST /v1/auth/login` — email/username + password
+- `POST /v1/auth/logout`, `GET /v1/auth/me` — bearer-token session
+- `POST /v1/billing/start` — start a trial or MoMo/NardoPay payment
+- `GET /v1/billing/status?paymentId=...` — poll payment/activation state
+- `POST /v1/billing/entitlement` — account-wide entitlement + device registration
+- `POST /v1/billing/webhook/momo`, `POST /v1/billing/webhook/nardopay` — provider confirmation
+- `GET /v1/admin/billing/payments` — admin view of billing sessions
+
+Client (legacy compatibility):
 - `POST /v1/passcode/validate` — validate a passcode (rate-limited per machine)
 - `POST /v1/install/heartbeat`, `POST /v1/install/status` — client liveness/usage
 - `GET /v1/health` — health check
