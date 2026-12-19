@@ -203,9 +203,11 @@ export async function startPayment(
       return { ok: false, error: "MoMo payments are not configured on the server yet." }
     }
     const collectionMethod = process.env.BESOFT_MOMO_COLLECTION_METHOD ?? "mtn_momo_collection"
-    const disbursementMethod = process.env.BESOFT_MOMO_DISBURSEMENT_METHOD ?? "mtn_momo_disbursement"
-    const merchant = normalizePhone(process.env.BESOFT_RECEIVING_PHONE ?? "250792785573") ?? "250792785573"
     const reference = `icode-${id}`
+    // BeSoft's /transfer endpoint collects from the payer and settles to the
+    // merchant profile automatically. /debit-credit requires credit amounts to
+    // equal the debit minus the merchant fee exactly, so it is not suitable for
+    // a fixed customer price.
     const payload = {
       idempotency_key: reference,
       debit: {
@@ -217,20 +219,9 @@ export async function startPayment(
         idempotency_key: `${reference}-debit`,
         country: "RW",
       },
-      credits: [
-        {
-          amount: plan.amountRwf,
-          currency: "RWF",
-          payment_method: disbursementMethod,
-          payee_identifier: merchant,
-          description: `iCode ${plan.name} settlement`,
-          idempotency_key: `${reference}-credit`,
-          country: "RW",
-        },
-      ],
     }
     try {
-      const result = await fetchJson(`${apiBase}/public/payments/debit-credit`, {
+      const result = await fetchJson(`${apiBase}/public/payments/transfer`, {
         method: "POST",
         headers: {
           accept: "application/json",

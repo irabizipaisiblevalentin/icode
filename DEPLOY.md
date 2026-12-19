@@ -13,9 +13,7 @@ The server is a zero-dependency Bun + SQLite app in a single small container.
 | `BESOFT_API_KEY` | For MoMo | BeSoft API key (`X-API-Key`) — set as a secret, never in source. |
 | `BESOFT_API_SECRET` | For MoMo | BeSoft API secret (`X-API-Secret`). |
 | `BESOFT_API_BASE_URL` | No | Defaults to `https://payment.besoft.info/api/v1`. |
-| `BESOFT_MOMO_COLLECTION_METHOD` | No | Defaults to `mtn_momo_collection`. |
-| `BESOFT_MOMO_DISBURSEMENT_METHOD` | No | Defaults to `mtn_momo_disbursement`. |
-| `BESOFT_RECEIVING_PHONE` | No | Merchant MoMo number used as the settlement payee. |
+| `BESOFT_MOMO_COLLECTION_METHOD` | No | Defaults to `mtn_momo_collection`. BeSoft settles to the merchant profile automatically; no payout variables are needed. |
 | `NARDOPAY_API_KEY` | For cards | NardoPay bearer key — set as a secret, never in source. |
 | `NARDOPAY_API_URL` | No | NardoPay hosted checkout-link endpoint. |
 | `NARDOPAY_STATUS_URL` | No | Optional status URL template with `{id}` placeholder. |
@@ -38,11 +36,10 @@ Do **not** paste keys into chat, source files, or the desktop app. Add them dire
    |---|---|
    | `BESOFT_API_KEY` | BeSoft dashboard API key (sent as `X-API-Key`) |
    | `BESOFT_API_SECRET` | BeSoft dashboard API secret (sent as `X-API-Secret`) |
-   | `BESOFT_RECEIVING_PHONE` | Your merchant MTN MoMo number, e.g. `2507...` |
    | `NARDOPAY_API_KEY` | NardoPay dashboard bearer key |
    | `BILLING_WEBHOOK_SECRET` | A long random secret you choose (also configure this in provider webhooks) |
 
-   Optional (defaults are usually correct): `BESOFT_API_BASE_URL`, `BESOFT_MOMO_COLLECTION_METHOD`, `BESOFT_MOMO_DISBURSEMENT_METHOD`, `NARDOPAY_API_URL`, `NARDOPAY_STATUS_URL`.
+   Optional (defaults are usually correct): `BESOFT_API_BASE_URL`, `BESOFT_MOMO_COLLECTION_METHOD`, `NARDOPAY_API_URL`, `NARDOPAY_STATUS_URL`.
 
 3. **Save** — Render restarts the service automatically.
 4. Verify configuration without revealing secrets:
@@ -121,7 +118,7 @@ iCode Desktop → signup (name, email, phone, password; optional username)
       ↓
 Choose plan: Free 3 weeks / 500 RWF per week / 2000 RWF per month
       ↓
-MoMo: phone number → BeSoft debit-credit → user confirms PIN on phone
+MoMo: phone number → BeSoft transfer → user confirms PIN on phone
    OR
 Card/Bank: NardoPay hosted checkout link (no card data handled by iCode)
       ↓

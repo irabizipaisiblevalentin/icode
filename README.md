@@ -41,8 +41,6 @@ Set `ICODE_ACCESS_DURATION_DAYS` to override how long new passcodes last (defaul
 | `BESOFT_API_SECRET` | For MoMo | — | BeSoft API secret (`X-API-Secret`) |
 | `BESOFT_API_BASE_URL` | No | `https://payment.besoft.info/api/v1` | BeSoft base URL |
 | `BESOFT_MOMO_COLLECTION_METHOD` | No | `mtn_momo_collection` | Payer method |
-| `BESOFT_MOMO_DISBURSEMENT_METHOD` | No | `mtn_momo_disbursement` | Merchant settlement method |
-| `BESOFT_RECEIVING_PHONE` | No | `250792785573` | Merchant MoMo number |
 | `NARDOPAY_API_KEY` | For cards | — | NardoPay bearer key |
 | `NARDOPAY_API_URL` | No | NardoPay hosted link function | Checkout link API |
 | `NARDOPAY_STATUS_URL` | No | — | Optional status URL template using `{id}` |
@@ -64,7 +62,7 @@ Set `ICODE_ACCESS_DURATION_DAYS` to override how long new passcodes last (defaul
    `month_2000`.
 3. `POST /v1/billing/start` creates the chosen plan or payment session:
    - `method: "none"` with `trial_3w` activates the 3-week free trial.
-   - `method: "momo"` calls BeSoft `debit-credit` with the payer's MTN number;
+   - `method: "momo"` calls BeSoft `transfer` with the payer's MTN number;
      the user confirms the PIN on the phone.
    - `method: "nardopay"` creates a hosted NardoPay checkout link. Raw card
      details are never collected by iCode.
