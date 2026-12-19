@@ -826,6 +826,46 @@ export async function listUsers(): Promise<UserListItem[]> {
   )
 }
 
+export interface AccountUserRow {
+  id: string
+  name: string
+  username: string | null
+  email: string
+  phone: string
+  blocked: number
+  created_at: string
+  plan_id: string | null
+  plan_name: string | null
+  entitlement_status: string | null
+  entitlement_expires_at: string | null
+  entitlement_active: number
+  devices_count: number
+  last_seen_at: string | null
+}
+
+export async function listAccountUsers(): Promise<AccountUserRow[]> {
+  return (await db()).all<AccountUserRow>(`
+    SELECT
+      u.id, u.name, u.username, u.email, u.phone, u.blocked, u.created_at,
+      e.plan_id,
+      CASE e.plan_id
+        WHEN 'trial_3w' THEN 'Free trial'
+        WHEN 'week_500' THEN 'Weekly'
+        WHEN 'month_2000' THEN 'Monthly'
+        ELSE e.plan_id
+      END AS plan_name,
+      e.status AS entitlement_status,
+      e.expires_at AS entitlement_expires_at,
+      CASE WHEN e.status = 'active' AND datetime(e.expires_at) > datetime('now') THEN 1 ELSE 0 END AS entitlement_active,
+      (SELECT COUNT(*) FROM account_devices d WHERE d.user_id = u.id) AS devices_count,
+      (SELECT MAX(d.last_seen_at) FROM account_devices d WHERE d.user_id = u.id) AS last_seen_at
+    FROM users_v2 u
+    LEFT JOIN entitlements e ON e.user_id = u.id
+    ORDER BY u.created_at DESC
+  `)
+}
+
+
 export async function markTrialAlerted(machineId: string, passcodeId: string | null, expiresAt: string): Promise<void> {
   await (await db()).run(
     `INSERT OR REPLACE INTO trial_alerts (machine_id, passcode_id, expires_at) VALUES (?, ?, ?)`,

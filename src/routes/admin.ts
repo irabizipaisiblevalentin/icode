@@ -2,6 +2,7 @@ import {
   listPasscodes,
   listInstalls,
   listUsers,
+  listAccountUsers,
   listTrials,
   blockPasscode,
   unblockPasscode,
@@ -25,6 +26,7 @@ import {
   type PasscodeCreatedView,
   type UserListItem,
   type TrialListItem,
+  type AccountUserRow,
 } from "../db"
 import { createPublicCode, createPersonalCode } from "./client"
 
@@ -135,6 +137,17 @@ export interface AdminUserListResponse {
 export async function adminListUsers(): Promise<AdminUserListResponse> {
   return { users: await listUsers() }
 }
+
+// ─── Account Users (signup/signin) ───────────────────────────────────
+
+export interface AdminAccountUserListResponse {
+  users: AccountUserRow[]
+}
+
+export async function adminListAccountUsers(): Promise<AdminAccountUserListResponse> {
+  return { users: await listAccountUsers() }
+}
+
 
 // ─── Trial Management ─────────────────────────────────────────────────
 

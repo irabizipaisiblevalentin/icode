@@ -16,6 +16,7 @@ import {
   adminListCustomers,
   adminListTrials,
   adminListUsers,
+  adminListAccountUsers,
   adminDeleteCustomer,
   type AdminPasscodeCreateRequest,
   type IssuePasscodeRequest,
@@ -357,6 +358,11 @@ const server = Bun.serve({
       // Users (installations enriched with passcode + customer + usage)
       if (path === "/v1/admin/users" && method === "GET") {
         return json(await adminListUsers())
+      }
+
+      // Account users (desktop signup/signin accounts)
+      if (path === "/v1/admin/accounts" && method === "GET") {
+        return json(await adminListAccountUsers())
       }
 
       // Trials
