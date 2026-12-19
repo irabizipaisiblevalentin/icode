@@ -159,6 +159,27 @@ function getErrorMessage(json: unknown): string | null {
   return null
 }
 
+function providerFailureReason(value: unknown): string | null {
+  const ignored = new Set([
+    "transaction retrieved", "transaction status retrieved", "debit-credit transaction processed",
+    "success", "failed", "pending", "processing", "completed",
+  ])
+  const found: string[] = []
+  const walk = (node: unknown) => {
+    const obj = asObject(node)
+    if (!obj) return
+    for (const key of ["message", "error", "detail", "description", "reason", "response_code"]) {
+      const raw = obj[key]
+      const text = typeof raw === "string" || typeof raw === "number" ? String(raw).trim() : ""
+      const lower = text.toLowerCase()
+      if (text && text.length < 300 && !ignored.has(lower) && !found.includes(text)) found.push(text)
+    }
+    for (const child of Object.values(obj)) walk(child)
+  }
+  walk(value)
+  return found[0] ?? null
+}
+
 export async function startPayment(
   userId: string,
   input: { plan: string; method: "none" | "momo" | "nardopay"; phone?: string },
@@ -360,6 +381,9 @@ export async function paymentStatus(userId: string, paymentId: string): Promise<
           await updatePayment(session.id, {
             status,
             provider_response: JSON.stringify({ details: details.json, status: statusResult.json }).slice(0, 8000),
+            error: status === "FAILED"
+              ? providerFailureReason(statusResult.json) ?? providerFailureReason(details.json) ?? "MoMo payment was not completed."
+              : null,
             completed_at: status === "SUCCEEDED" || status === "FAILED" ? new Date().toISOString() : null,
           })
         }
