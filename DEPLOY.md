@@ -118,7 +118,7 @@ iCode Desktop → signup (name, email, phone, password; optional username)
       ↓
 Choose plan: Free 3 weeks / 500 RWF per week / 2000 RWF per month
       ↓
-MoMo: phone number → BeSoft transfer → user confirms PIN on phone
+MoMo: phone number → BeSoft debit → user confirms PIN on phone
    OR
 Card/Bank: NardoPay hosted checkout link (no card data handled by iCode)
       ↓

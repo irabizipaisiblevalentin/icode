@@ -204,10 +204,10 @@ export async function startPayment(
     }
     const collectionMethod = process.env.BESOFT_MOMO_COLLECTION_METHOD ?? "mtn_momo_collection"
     const reference = `icode-${id}`
-    // BeSoft's /transfer endpoint collects from the payer and settles to the
-    // merchant profile automatically. /debit-credit requires credit amounts to
-    // equal the debit minus the merchant fee exactly, so it is not suitable for
-    // a fixed customer price.
+    // Use BeSoft's collection endpoint. /transfer requires a payout_msisdn on
+    // the merchant profile, and /debit-credit requires split amounts that equal
+    // the debit minus the merchant fee exactly; neither is needed to collect a
+    // fixed-price payment.
     const payload = {
       idempotency_key: reference,
       debit: {
@@ -221,7 +221,7 @@ export async function startPayment(
       },
     }
     try {
-      const result = await fetchJson(`${apiBase}/public/payments/transfer`, {
+      const result = await fetchJson(`${apiBase}/public/payments/debit`, {
         method: "POST",
         headers: {
           accept: "application/json",

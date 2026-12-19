@@ -62,7 +62,7 @@ Set `ICODE_ACCESS_DURATION_DAYS` to override how long new passcodes last (defaul
    `month_2000`.
 3. `POST /v1/billing/start` creates the chosen plan or payment session:
    - `method: "none"` with `trial_3w` activates the 3-week free trial.
-   - `method: "momo"` calls BeSoft `transfer` with the payer's MTN number;
+   - `method: "momo"` calls BeSoft `debit` with the payer's MTN number;
      the user confirms the PIN on the phone.
    - `method: "nardopay"` creates a hosted NardoPay checkout link. Raw card
      details are never collected by iCode.
