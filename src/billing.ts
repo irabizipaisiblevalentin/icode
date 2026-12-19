@@ -257,7 +257,7 @@ export async function startPayment(
           ok: false,
           paymentId: id,
           status: session.status,
-          error: session.error || "MoMo payment was not accepted. Check the number and try again.",
+          error: `MoMo payment was not accepted. ${session.error || "Check the number and try again."}`,
         }
       }
       return {
