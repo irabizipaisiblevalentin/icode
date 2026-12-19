@@ -172,7 +172,7 @@ function providerFailureReason(value: unknown): string | null {
       const raw = obj[key]
       const text = typeof raw === "string" || typeof raw === "number" ? String(raw).trim() : ""
       const lower = text.toLowerCase()
-      if (text && text.length < 300 && !ignored.has(lower) && !found.includes(text)) found.push(text)
+      if (text && text.length < 300 && !ignored.has(lower) && !lower.startsWith("icode ") && !found.includes(text)) found.push(text)
     }
     for (const child of Object.values(obj)) walk(child)
   }
