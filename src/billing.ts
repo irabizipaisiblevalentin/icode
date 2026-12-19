@@ -209,16 +209,13 @@ export async function startPayment(
     // the debit minus the merchant fee exactly; neither is needed to collect a
     // fixed-price payment.
     const payload = {
+      amount: plan.amountRwf,
+      currency: "RWF",
+      payment_method: collectionMethod,
+      payer_identifier: phone,
+      description: `iCode ${plan.name}`,
       idempotency_key: reference,
-      debit: {
-        amount: plan.amountRwf,
-        currency: "RWF",
-        payment_method: collectionMethod,
-        payer_identifier: phone,
-        description: `iCode ${plan.name}`,
-        idempotency_key: `${reference}-debit`,
-        country: "RW",
-      },
+      country: "RW",
     }
     try {
       const result = await fetchJson(`${apiBase}/public/payments/debit`, {
