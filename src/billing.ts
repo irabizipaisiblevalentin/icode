@@ -252,6 +252,14 @@ export async function startPayment(
       })
       const session = (await getPayment(id))!
       const entitlement = await activate(session)
+      if (session.status === "FAILED" || session.status === "CANCELLED") {
+        return {
+          ok: false,
+          paymentId: id,
+          status: session.status,
+          error: session.error || "MoMo payment was not accepted. Check the number and try again.",
+        }
+      }
       return {
         ok: true,
         paymentId: id,
