@@ -124,6 +124,15 @@ const server = Bun.serve({
       return json({ plans: PLANS })
     }
 
+    // Public configuration check (booleans only — never expose secret values).
+    if (path === "/v1/payment-methods" && method === "GET") {
+      return json({
+        ok: true,
+        momo: Boolean(process.env.BESOFT_API_KEY && process.env.BESOFT_API_SECRET),
+        cards: Boolean(process.env.NARDOPAY_API_KEY),
+      })
+    }
+
     if (path === "/v1/auth/signup" && method === "POST") {
       const limiter = hitRateLimit("auth:signup", 10, 60_000)
       if (!limiter.allowed) return json({ ok: false, error: "Too many attempts. Try again shortly." }, 429)

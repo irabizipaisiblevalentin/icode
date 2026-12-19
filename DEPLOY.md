@@ -25,6 +25,33 @@ The server is a zero-dependency Bun + SQLite app in a single small container.
 | `PORT` | No | HTTP port the container listens on (default 8080). Providers inject their own; on Fly use `fly.toml`. |
 | `DATA_DIR` | No | Directory for the SQLite DB. Defaults to the app dir; **point it at a persistent volume** so your passcodes survive restarts/deploys. |
 
+## Configure live payments (Render — no keys in source)
+
+The desktop app signs users in and starts payments correctly, but **live MoMo and card/bank payments require provider credentials on the server**. If these are missing, the API returns “MoMo payments are not configured on the server yet” / “NardoPay payments are not configured on the server yet”.
+
+Do **not** paste keys into chat, source files, or the desktop app. Add them directly in the Render dashboard:
+
+1. Open https://dashboard.render.com → the `icode-control` service → **Environment**.
+2. Add these variables:
+
+   | Variable | Value source |
+   |---|---|
+   | `BESOFT_API_KEY` | BeSoft dashboard API key (sent as `X-API-Key`) |
+   | `BESOFT_API_SECRET` | BeSoft dashboard API secret (sent as `X-API-Secret`) |
+   | `BESOFT_RECEIVING_PHONE` | Your merchant MTN MoMo number, e.g. `2507...` |
+   | `NARDOPAY_API_KEY` | NardoPay dashboard bearer key |
+   | `BILLING_WEBHOOK_SECRET` | A long random secret you choose (also configure this in provider webhooks) |
+
+   Optional (defaults are usually correct): `BESOFT_API_BASE_URL`, `BESOFT_MOMO_COLLECTION_METHOD`, `BESOFT_MOMO_DISBURSEMENT_METHOD`, `NARDOPAY_API_URL`, `NARDOPAY_STATUS_URL`.
+
+3. **Save** — Render restarts the service automatically.
+4. Verify configuration without revealing secrets:
+   ```sh
+   curl https://icode-s05p.onrender.com/v1/payment-methods
+   ```
+   Expected when ready: `{"ok":true,"momo":true,"cards":true}`.
+5. In NardoPay, set the webhook URL to `https://icode-s05p.onrender.com/v1/billing/webhook/nardopay` with header `x-webhook-token` equal to `BILLING_WEBHOOK_SECRET`. Configure the equivalent MoMo webhook in BeSoft if available. Without webhooks, the app still polls provider status when supported.
+
 ## Persistent storage (IMPORTANT)
 
 The app stores everything in a single SQLite file (`icode-control.db`).
@@ -136,6 +163,7 @@ Duplicate transaction references are flagged but never auto-approved.
 
 Accounts/billing (primary desktop flow):
 - `GET /v1/plans` — list the three plans
+- `GET /v1/payment-methods` — booleans showing whether MoMo/cards are configured (never returns secret values)
 - `POST /v1/auth/signup` — name, optional username, email, phone, password
 - `POST /v1/auth/login` — email/username + password
 - `POST /v1/auth/logout`, `GET /v1/auth/me` — bearer-token session
