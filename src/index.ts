@@ -172,7 +172,13 @@ const server = Bun.serve({
         status: auth.entitlement.status,
         expiresAt: auth.entitlement.expiresAt,
         daysLeft: auth.entitlement.daysLeft,
-        message: auth.entitlement.active ? `${auth.entitlement.plan.name} is active.` : "Your access has ended. Choose a plan to continue.",
+        isTrial: auth.entitlement.isTrial,
+        isPaid: auth.entitlement.isPaid,
+        accessTier: auth.entitlement.accessTier,
+        canUseModelFallback: auth.entitlement.canUseModelFallback,
+        message: auth.entitlement.active
+          ? `${auth.entitlement.plan.name} is active.`
+          : "Activate iCode or continue the free trial.",
       })
     }
 

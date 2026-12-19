@@ -83,6 +83,10 @@ export interface PublicEntitlement {
   active: boolean
   expiresAt: string
   daysLeft: number
+  isTrial: boolean
+  isPaid: boolean
+  accessTier: "trial" | "paid" | "none"
+  canUseModelFallback: boolean
 }
 
 let _ready: Promise<SqlDriver> | null = null
@@ -109,6 +113,17 @@ function daysLeft(expiresAt: string): number {
   const ms = new Date(expiresAt).getTime() - Date.now()
   if (Number.isNaN(ms)) return 0
   return Math.max(0, Math.ceil(ms / 86_400_000))
+}
+
+function entitlementPolicy(active: boolean, planId: Plan["id"]) {
+  const isTrial = active && planId === "trial_3w"
+  const isPaid = active && planId !== "trial_3w"
+  return {
+    isTrial,
+    isPaid,
+    accessTier: (isTrial ? "trial" : isPaid ? "paid" : "none") as "trial" | "paid" | "none",
+    canUseModelFallback: isPaid,
+  }
 }
 
 function publicUser(row: UserRow): PublicUser {
@@ -207,6 +222,7 @@ export async function getEntitlementForUser(userId: string): Promise<PublicEntit
     active,
     expiresAt: row.expires_at,
     daysLeft: daysLeft(row.expires_at),
+    ...entitlementPolicy(active, plan.id),
   }
 }
 
