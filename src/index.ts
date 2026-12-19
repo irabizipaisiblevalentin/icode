@@ -52,7 +52,7 @@ import {
   registerDevice,
   toPublicUser,
 } from "./accounts"
-import { startPayment, paymentStatus, handleBillingWebhook, listBillingPayments } from "./billing"
+import { startPayment, paymentStatus, paymentDebug, handleBillingWebhook, listBillingPayments } from "./billing"
 
 const PORT = parseInt(process.env.PORT ?? "4097")
 const DASHBOARD_PATH = new URL("../public/index.html", import.meta.url).pathname
@@ -195,6 +195,14 @@ const server = Bun.serve({
       const paymentId = url.searchParams.get("paymentId")
       if (!paymentId) return json({ ok: false, error: "Missing paymentId." }, 400)
       return json(await paymentStatus(auth.user.id, paymentId))
+    }
+
+    if (path === "/v1/billing/debug" && method === "GET") {
+      const auth = await authState(request)
+      if (!auth) return json({ ok: false, error: "Sign in to continue." }, 401)
+      const paymentId = url.searchParams.get("paymentId")
+      if (!paymentId) return json({ ok: false, error: "Missing paymentId." }, 400)
+      return json(await paymentDebug(auth.user.id, paymentId))
     }
 
     if (path === "/v1/billing/webhook/momo" && method === "POST") {

@@ -421,6 +421,46 @@ function webhookTokenValid(request: Request): boolean {
   return request.headers.get("x-webhook-token") === secret
 }
 
+export async function paymentDebug(userId: string, paymentId: string) {
+  const session = await getPayment(paymentId, userId)
+  if (!session) return { ok: false, error: "Payment not found." }
+
+  const detailKeys = new Set([
+    "status", "payment_status", "transaction_status", "settlement_status", "state",
+    "code", "message", "error", "description", "reason", "result", "response_code",
+  ])
+  const found: string[] = []
+  const seen = new Set<string>()
+  const walk = (node: unknown) => {
+    const obj = asObject(node)
+    if (!obj) return
+    for (const [key, value] of Object.entries(obj)) {
+      if (detailKeys.has(key.toLowerCase())) {
+        const text = typeof value === "string" || typeof value === "number" ? String(value).trim() : ""
+        if (text && text.length < 300 && !seen.has(text)) {
+          seen.add(text)
+          found.push(`${key}: ${text}`)
+        }
+      }
+      walk(value)
+    }
+    if (Array.isArray(node)) node.forEach(walk)
+  }
+  try {
+    walk(JSON.parse(session.provider_response || "{}"))
+  } catch {
+    // ignore malformed provider responses
+  }
+  return {
+    ok: true,
+    paymentId: session.id,
+    status: session.status,
+    provider: session.provider,
+    storedError: session.error,
+    providerDetail: found.slice(0, 30),
+  }
+}
+
 export async function handleBillingWebhook(kind: "momo" | "nardopay", request: Request, payload: unknown): Promise<{ ok: boolean; error?: string }> {
   if (!webhookTokenValid(request)) return { ok: false, error: "Invalid webhook token." }
   const session = await findSessionFromPayloadAsync(payload)
