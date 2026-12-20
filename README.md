@@ -40,7 +40,9 @@ Set `ICODE_ACCESS_DURATION_DAYS` to override how long new passcodes last (defaul
 | `BESOFT_API_KEY` | For MoMo | — | BeSoft API key (`X-API-Key`) |
 | `BESOFT_API_SECRET` | For MoMo | — | BeSoft API secret (`X-API-Secret`) |
 | `BESOFT_API_BASE_URL` | No | `https://payment.besoft.info/api/v1` | BeSoft base URL |
-| `BESOFT_MOMO_COLLECTION_METHOD` | No | `mtn_momo_collection` | Payer method |
+| `BESOFT_MOMO_COLLECTION_METHOD` | No | `mtn_momo_collection` | Payer collection method |
+| `BESOFT_MOMO_DISBURSEMENT_METHOD` | No | `mtn_momo_disbursement` | Disbursement/settlement method |
+| `BESOFT_RECEIVING_PHONE` | For MoMo settlement | — | MoMo number to receive settled funds (e.g. `250792785573`) |
 | `NARDOPAY_API_KEY` | For cards | — | NardoPay bearer key |
 | `NARDOPAY_API_URL` | No | NardoPay hosted link function | Checkout link API |
 | `NARDOPAY_STATUS_URL` | No | — | Optional status URL template using `{id}` |

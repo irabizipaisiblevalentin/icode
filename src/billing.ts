@@ -75,30 +75,47 @@ function detectStatus(value: unknown, httpStatus = 200): PaymentStatus {
   if (httpStatus >= 400 && httpStatus < 500) return "FAILED"
   const statuses: string[] = []
   let completed = false
+  const settlement: string[] = []
+  const debit: string[] = []
+  const credits: string[] = []
 
-  const walk = (node: unknown) => {
+  const walk = (node: unknown, parent = "") => {
     const obj = asObject(node)
     if (!obj) return
     for (const key of ["completed_at", "completedAt", "completed_on", "completedOn"]) {
-      if (typeof obj[key] === "string" && obj[key].trim()) completed = true
+      if (typeof obj[key] === "string" && String(obj[key]).trim()) completed = true
     }
+    const norm = (v: unknown) => typeof v === "string" && v.trim() ? v.trim().toLowerCase().replace(/[\s-]+/g, "_") : null
+    const st = norm(obj.status)
+    if (parent === "debit" && st) debit.push(st)
+    if (parent === "credits" && st) credits.push(st)
+    const ss = norm(obj.settlement_status ?? obj.settlementStatus)
+    if (ss) settlement.push(ss)
     for (const key of ["status", "payment_status", "transaction_status", "settlement_status", "event", "type"]) {
-      const v = obj[key]
-      if (typeof v === "string" && v.trim()) statuses.push(v.trim().toLowerCase().replace(/[\s-]+/g, "_"))
+      const v = norm(obj[key])
+      if (v) statuses.push(v)
     }
-    for (const v of Object.values(obj)) walk(v)
+    for (const [k, v] of Object.entries(obj)) walk(v, k.toLowerCase())
   }
   walk(value)
 
-  if (completed || statuses.some((s) => /success|succeed|completed|complete|paid|settled/.test(s))) {
-    return "SUCCEEDED"
-  }
-  if (statuses.some((s) => /fail|failure|declined|rejected|cancel|expired/.test(s))) {
-    return "FAILED"
-  }
-  if (statuses.some((s) => /pending|processing|initiated|submitted|in_progress|awaiting_payment/.test(s))) {
+  const fail = (s: string) => /fail|declined|rejected|cancel|expired/.test(s)
+  const ok = (s: string) => /success|succeed|completed|complete|paid|settled/.test(s)
+  const pend = (s: string) => /pending|processing|initiated|submitted|in_progress|awaiting_payment/.test(s)
+
+  // For debit-credit flows: require settlement/credit success, not just acceptance.
+  if (settlement.length || credits.length) {
+    if (settlement.some(fail) || debit.some(fail) || credits.some(fail)) return "FAILED"
+    const settledOk = settlement.some(ok) && (credits.length === 0 || credits.every(ok))
+    const creditsOk = credits.length > 0 && credits.every(ok) && (debit.length === 0 || debit.every(ok))
+    if (settledOk || creditsOk) return "SUCCEEDED"
+    if (settlement.some(pend) || debit.some(pend) || credits.some(pend)) return "PROCESSING"
     return "PROCESSING"
   }
+
+  if (completed || statuses.some(ok)) return "SUCCEEDED"
+  if (statuses.some(fail)) return "FAILED"
+  if (statuses.some(pend)) return "PROCESSING"
   return httpStatus >= 200 && httpStatus < 300 ? "PROCESSING" : "PENDING"
 }
 
@@ -224,22 +241,49 @@ export async function startPayment(
       return { ok: false, error: "MoMo payments are not configured on the server yet." }
     }
     const collectionMethod = process.env.BESOFT_MOMO_COLLECTION_METHOD ?? "mtn_momo_collection"
+    const disbursementMethod = process.env.BESOFT_MOMO_DISBURSEMENT_METHOD ?? "mtn_momo_disbursement"
+    const receivingPhone = (process.env.BESOFT_RECEIVING_PHONE ?? "").replace(/\D+/g, "")
     const reference = `icode-${id}`
-    // Use BeSoft's collection endpoint. /transfer requires a payout_msisdn on
-    // the merchant profile, and /debit-credit requires split amounts that equal
-    // the debit minus the merchant fee exactly; neither is needed to collect a
-    // fixed-price payment.
-    const payload = {
-      amount: plan.amountRwf,
-      currency: "RWF",
-      payment_method: collectionMethod,
-      payer_identifier: phone,
-      description: `iCode ${plan.name}`,
-      idempotency_key: reference,
-      country: "RW",
-    }
+
+    // If a receiving MoMo number is configured, use BeSoft debit-credit so the
+    // collected amount is credited to that merchant MoMo number.
+    const payload = receivingPhone
+      ? {
+          idempotency_key: reference,
+          debit: {
+            amount: plan.amountRwf,
+            currency: "RWF",
+            payment_method: collectionMethod,
+            payer_identifier: phone,
+            description: `iCode ${plan.name}`,
+            idempotency_key: reference + "-debit",
+            country: "RW",
+          },
+          credits: [
+            {
+              amount: plan.amountRwf,
+              currency: "RWF",
+              payment_method: disbursementMethod,
+              payee_identifier: receivingPhone,
+              description: `iCode ${plan.name} settlement`,
+              idempotency_key: reference + "-credit",
+              country: "RW",
+            },
+          ],
+        }
+      : {
+          amount: plan.amountRwf,
+          currency: "RWF",
+          payment_method: collectionMethod,
+          payer_identifier: phone,
+          description: `iCode ${plan.name}`,
+          idempotency_key: reference,
+          country: "RW",
+        }
+
+    const endpoint = receivingPhone ? `${apiBase}/public/payments/debit-credit` : `${apiBase}/public/payments/debit`
     try {
-      const result = await fetchJson(`${apiBase}/public/payments/debit`, {
+      const result = await fetchJson(endpoint, {
         method: "POST",
         headers: {
           accept: "application/json",
