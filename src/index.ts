@@ -53,6 +53,8 @@ import {
   toPublicUser,
 } from "./accounts"
 import { startPayment, paymentStatus, paymentDebug, handleBillingWebhook, listBillingPayments } from "./billing"
+import { listPlans, savePlans } from "./accounts"
+import { getDesktopRuntimeConfig, getModelsConfigForAdmin, getPaymentConfigForAdmin, getAdminPaymentsSummary, saveModelsConfig, savePaymentConfig } from "./app-config"
 
 const PORT = parseInt(process.env.PORT ?? "4097")
 const DASHBOARD_PATH = new URL("../public/index.html", import.meta.url).pathname
@@ -121,16 +123,22 @@ const server = Bun.serve({
     // ── Accounts, plans and in-app billing (v2) ──────────────────────
 
     if (path === "/v1/plans" && method === "GET") {
-      return json({ plans: PLANS })
+      return json({ plans: await listPlans() })
     }
 
     // Public configuration check (booleans only — never expose secret values).
     if (path === "/v1/payment-methods" && method === "GET") {
+      const cfg = await getDesktopRuntimeConfig()
       return json({
         ok: true,
-        momo: Boolean(process.env.BESOFT_API_KEY && process.env.BESOFT_API_SECRET),
-        cards: Boolean(process.env.NARDOPAY_API_KEY),
+        momo: cfg.paymentMethods.momo,
+        cards: cfg.paymentMethods.cards,
       })
+    }
+
+    // Desktop runtime config (plans + enabled models + fallback). No secrets.
+    if ((path === "/v1/app-config" || path === "/v1/desktop/config") && method === "GET") {
+      return json(await getDesktopRuntimeConfig())
     }
 
     if (path === "/v1/auth/signup" && method === "POST") {
@@ -297,6 +305,41 @@ const server = Bun.serve({
       // New in-app billing sessions
       if (path === "/v1/admin/billing/payments" && method === "GET") {
         return json({ payments: await listBillingPayments() })
+      }
+
+      // Paid users + income summary
+      if (path === "/v1/admin/billing/summary" && method === "GET") {
+        return json(await getAdminPaymentsSummary())
+      }
+
+      // Plans (admin editable)
+      if (path === "/v1/admin/plans" && method === "GET") {
+        return json({ plans: await listPlans({ includeInactive: true }) })
+      }
+      if (path === "/v1/admin/plans" && method === "PUT") {
+        const body = await parseBody<{ plans: any[] }>(request)
+        const plans = await savePlans(body.plans || [])
+        return json({ ok: true, plans })
+      }
+
+      // Payment provider config (secrets stored server-side; masked on read)
+      if (path === "/v1/admin/payment-config" && method === "GET") {
+        return json(await getPaymentConfigForAdmin())
+      }
+      if (path === "/v1/admin/payment-config" && method === "PUT") {
+        const body = await parseBody<any>(request)
+        await savePaymentConfig(body || {})
+        return json({ ok: true, config: await getPaymentConfigForAdmin() })
+      }
+
+      // Models + fallback policy
+      if (path === "/v1/admin/models" && method === "GET") {
+        return json(await getModelsConfigForAdmin())
+      }
+      if (path === "/v1/admin/models" && method === "PUT") {
+        const body = await parseBody<any>(request)
+        const saved = await saveModelsConfig(body || {})
+        return json({ ok: true, ...(await getModelsConfigForAdmin()) })
       }
 
       // Legacy payment requests

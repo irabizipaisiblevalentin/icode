@@ -1,7 +1,8 @@
 import { randomUUID } from "crypto"
 import { getDriver, type SqlDriver } from "./db-driver"
 import { ensureSchema } from "./db"
-import { getPlan, grantEntitlement, type PublicEntitlement } from "./accounts"
+import { getPlan, grantEntitlement, type PublicEntitlement, listPlans } from "./accounts"
+import { getPaymentConfig } from "./app-config"
 
 type PaymentStatus = "PENDING" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "CANCELLED"
 
@@ -154,8 +155,8 @@ async function activate(session: PaymentRow): Promise<PublicEntitlement | null> 
   return entitlement
 }
 
-async function fetchJson(url: string, init: RequestInit): Promise<{ http: number; json: unknown; raw: string }> {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) })
+async function fetchJson(url: string, init: RequestInit, timeoutMs = 20_000): Promise<{ http: number; json: unknown; raw: string }> {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
   const raw = await response.text()
   let json: unknown = null
   try {
@@ -201,8 +202,8 @@ export async function startPayment(
   userId: string,
   input: { plan: string; method: "none" | "momo" | "nardopay"; phone?: string },
 ): Promise<StartPaymentResult> {
-  const plan = getPlan(input.plan)
-  if (!plan) return { ok: false, error: "Choose one of the available plans." }
+  const plan = await getPlan(input.plan)
+  if (!plan || plan.active === false) return { ok: false, error: "Choose one of the available plans." }
 
   const id = randomUUID()
   const now = new Date().toISOString()
@@ -233,16 +234,17 @@ export async function startPayment(
   }
 
   if (input.method === "momo") {
-    const apiBase = (process.env.BESOFT_API_BASE_URL ?? "https://payment.besoft.info/api/v1").replace(/\/$/, "")
-    const apiKey = process.env.BESOFT_API_KEY
-    const apiSecret = process.env.BESOFT_API_SECRET
-    if (!apiKey || !apiSecret) {
+    const payCfg = await getPaymentConfig()
+    const apiBase = (payCfg.besoft.apiBaseUrl || "https://payment.besoft.info/api/v1").replace(/\/$/, "")
+    const apiKey = payCfg.besoft.apiKey
+    const apiSecret = payCfg.besoft.apiSecret
+    if (!payCfg.besoft.enabled || !apiKey || !apiSecret) {
       await updatePayment(id, { status: "FAILED", error: "MoMo is not configured", completed_at: new Date().toISOString() })
       return { ok: false, error: "MoMo payments are not configured on the server yet." }
     }
-    const collectionMethod = process.env.BESOFT_MOMO_COLLECTION_METHOD ?? "mtn_momo_collection"
-    const disbursementMethod = process.env.BESOFT_MOMO_DISBURSEMENT_METHOD ?? "mtn_momo_disbursement"
-    const receivingPhone = (process.env.BESOFT_RECEIVING_PHONE ?? "").replace(/\D+/g, "")
+    const collectionMethod = payCfg.besoft.collectionMethod || "mtn_momo_collection"
+    const disbursementMethod = payCfg.besoft.disbursementMethod || "mtn_momo_disbursement"
+    const receivingPhone = (payCfg.besoft.receivingPhone || "").replace(/\D+/g, "")
     const reference = `icode-${id}`
 
     // If a receiving MoMo number is configured, use BeSoft debit-credit so the
@@ -292,7 +294,7 @@ export async function startPayment(
           "x-api-secret": apiSecret,
         },
         body: JSON.stringify(payload),
-      })
+      }, payCfg.besoft.timeoutMs)
       const status = detectStatus(result.json, result.http)
       const providerId = collectProviderId(result.json)
       await updatePayment(id, {
@@ -329,9 +331,10 @@ export async function startPayment(
     }
   }
 
-  const apiUrl = process.env.NARDOPAY_API_URL ?? "https://mczqwqsvumfsneoknlep.supabase.co/functions/v1/create-payment-link-api"
-  const apiKey = process.env.NARDOPAY_API_KEY
-  if (!apiKey) {
+  const payCfg = await getPaymentConfig()
+  const apiUrl = payCfg.nardopay.apiUrl
+  const apiKey = payCfg.nardopay.apiKey
+  if (!payCfg.nardopay.enabled || !apiKey) {
     await updatePayment(id, { status: "FAILED", error: "NardoPay is not configured", completed_at: new Date().toISOString() })
     return { ok: false, error: "NardoPay payments are not configured on the server yet." }
   }
@@ -346,7 +349,7 @@ export async function startPayment(
         reference: id,
         external_id: id,
       }),
-    })
+    }, payCfg.nardopay.timeoutMs)
     const obj = asObject(result.json)
     const data = asObject(obj?.data)
     const checkoutUrl =
@@ -402,10 +405,11 @@ export async function paymentStatus(userId: string, paymentId: string): Promise<
   }
 
   if (session.method === "momo" && session.provider_id) {
-    const apiBase = (process.env.BESOFT_API_BASE_URL ?? "https://payment.besoft.info/api/v1").replace(/\/$/, "")
-    const apiKey = process.env.BESOFT_API_KEY
-    const apiSecret = process.env.BESOFT_API_SECRET
-    if (apiKey && apiSecret) {
+    const payCfg = await getPaymentConfig()
+    const apiBase = (payCfg.besoft.apiBaseUrl || "https://payment.besoft.info/api/v1").replace(/\/$/, "")
+    const apiKey = payCfg.besoft.apiKey
+    const apiSecret = payCfg.besoft.apiSecret
+    if (payCfg.besoft.enabled && apiKey && apiSecret) {
       try {
         const headers = {
           accept: "application/json",
@@ -413,8 +417,8 @@ export async function paymentStatus(userId: string, paymentId: string): Promise<
           "x-api-secret": apiSecret,
         }
         const [details, statusResult] = await Promise.all([
-          fetchJson(`${apiBase}/public/payments/${encodeURIComponent(session.provider_id)}`, { headers }),
-          fetchJson(`${apiBase}/public/payments/${encodeURIComponent(session.provider_id)}/status`, { headers }),
+          fetchJson(`${apiBase}/public/payments/${encodeURIComponent(session.provider_id)}`, { headers }, payCfg.besoft.timeoutMs),
+          fetchJson(`${apiBase}/public/payments/${encodeURIComponent(session.provider_id)}/status`, { headers }, payCfg.besoft.timeoutMs),
         ])
         const status = detectStatus(details.json, details.http) === "SUCCEEDED" || detectStatus(statusResult.json, statusResult.http) === "SUCCEEDED"
           ? "SUCCEEDED"
@@ -437,12 +441,15 @@ export async function paymentStatus(userId: string, paymentId: string): Promise<
     }
   }
 
-  if (session.method === "nardopay" && process.env.NARDOPAY_STATUS_URL) {
-    const url = process.env.NARDOPAY_STATUS_URL.replace("{id}", encodeURIComponent(session.provider_id ?? session.id))
+  if (session.method === "nardopay") {
+    const payCfg = await getPaymentConfig()
+    const statusUrl = payCfg.nardopay.statusUrl
+    if (statusUrl) {
+    const url = statusUrl.replace("{id}", encodeURIComponent(session.provider_id ?? session.id))
     try {
       const result = await fetchJson(url, {
-        headers: { authorization: `Bearer ${process.env.NARDOPAY_API_KEY ?? ""}`, accept: "application/json" },
-      })
+        headers: { authorization: `Bearer ${payCfg.nardopay.apiKey ?? ""}`, accept: "application/json" },
+      }, payCfg.nardopay.timeoutMs)
       const status = detectStatus(result.json, result.http)
       if (status === "SUCCEEDED" || status === "FAILED") {
         await updatePayment(session.id, {
@@ -453,6 +460,7 @@ export async function paymentStatus(userId: string, paymentId: string): Promise<
       }
     } catch {
       // Webhook may be the only confirmation channel for NardoPay.
+    }
     }
   }
 

@@ -3,20 +3,22 @@ import { getDriver, type SqlDriver } from "./db-driver"
 import { ensureSchema } from "./db"
 
 export interface Plan {
-  id: "trial_3w" | "week_500" | "month_2000"
+  id: string
   name: string
   amountRwf: number
   durationDays: number
   description: string
+  active?: boolean
 }
 
-export const PLANS: Plan[] = [
+export const DEFAULT_PLANS: Plan[] = [
   {
     id: "trial_3w",
     name: "Free trial",
     amountRwf: 0,
     durationDays: 21,
     description: "3 weeks free on your iCode account",
+    active: true,
   },
   {
     id: "week_500",
@@ -24,6 +26,7 @@ export const PLANS: Plan[] = [
     amountRwf: 500,
     durationDays: 7,
     description: "500 RWF per week",
+    active: true,
   },
   {
     id: "month_2000",
@@ -31,11 +34,59 @@ export const PLANS: Plan[] = [
     amountRwf: 2000,
     durationDays: 30,
     description: "2000 RWF per month",
+    active: true,
   },
 ]
 
-export function getPlan(id: string): Plan | null {
-  return PLANS.find((p) => p.id === id) ?? null
+export let PLANS: Plan[] = [...DEFAULT_PLANS]
+
+function normalizePlan(row: any): Plan | null {
+  if (!row || typeof row !== "object") return null
+  const id = String(row.id ?? "").trim()
+  const name = String(row.name ?? "").trim()
+  const amountRwf = Number(row.amountRwf ?? row.amount_rwf ?? 0)
+  const durationDays = Number(row.durationDays ?? row.duration_days ?? 0)
+  const description = String(row.description ?? "").trim()
+  const active = row.active === undefined ? true : Boolean(row.active)
+  if (!id || !name || !Number.isFinite(amountRwf) || amountRwf < 0 || !Number.isFinite(durationDays) || durationDays <= 0) return null
+  return { id, name, amountRwf: Math.round(amountRwf), durationDays: Math.round(durationDays), description, active }
+}
+
+export async function listPlans(opts?: { includeInactive?: boolean }): Promise<Plan[]> {
+  const d = await db()
+  const rows = await d.all<any>(`SELECT value FROM app_settings WHERE key = 'plans' LIMIT 1`)
+  const raw = rows[0]?.value
+  let plans = [...DEFAULT_PLANS]
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.map(normalizePlan).filter((p): p is Plan => !!p)
+        if (cleaned.length) plans = cleaned
+      }
+    } catch {}
+  }
+  PLANS = plans
+  return opts?.includeInactive ? plans : plans.filter((p) => p.active !== false)
+}
+
+export async function getPlan(id: string): Promise<Plan | null> {
+  const plans = await listPlans({ includeInactive: true })
+  return plans.find((p) => p.id === id) ?? null
+}
+
+export async function savePlans(plans: Plan[]): Promise<Plan[]> {
+  const cleaned = plans.map(normalizePlan).filter((p): p is Plan => !!p)
+  if (!cleaned.length) throw new Error("At least one plan is required")
+  const d = await db()
+  const now = new Date().toISOString()
+  await d.run(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES ('plans', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [JSON.stringify(cleaned), now],
+  )
+  PLANS = cleaned
+  return cleaned
 }
 
 interface UserRow {
@@ -115,9 +166,9 @@ function daysLeft(expiresAt: string): number {
   return Math.max(0, Math.ceil(ms / 86_400_000))
 }
 
-function entitlementPolicy(active: boolean, planId: Plan["id"]) {
-  const isTrial = active && planId === "trial_3w"
-  const isPaid = active && planId !== "trial_3w"
+function entitlementPolicy(active: boolean, plan: Plan | null) {
+  const isTrial = active && !!plan && plan.amountRwf === 0
+  const isPaid = active && !!plan && plan.amountRwf > 0
   return {
     isTrial,
     isPaid,
@@ -209,7 +260,7 @@ export async function getEntitlementForUser(userId: string): Promise<PublicEntit
   }
   if (!row) return null
 
-  const plan = getPlan(row.plan_id)
+  const plan = await getPlan(row.plan_id)
   if (!plan) return null
   const active = row.status === "active" && new Date(row.expires_at).getTime() > Date.now()
   if (row.status === "active" && !active) {
@@ -222,7 +273,7 @@ export async function getEntitlementForUser(userId: string): Promise<PublicEntit
     active,
     expiresAt: row.expires_at,
     daysLeft: daysLeft(row.expires_at),
-    ...entitlementPolicy(active, plan.id),
+    ...entitlementPolicy(active, plan),
   }
 }
 
@@ -232,7 +283,7 @@ export async function grantEntitlement(
   source: "signup" | "payment" | "admin",
   paymentSessionId?: string,
 ): Promise<PublicEntitlement> {
-  const plan = getPlan(planId)
+  const plan = await getPlan(planId)
   if (!plan) throw new Error("Unknown plan")
 
   const d = await db()
