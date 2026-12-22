@@ -474,14 +474,14 @@ const server = Bun.serve({
       const asset = new URL("../www/" + clean, import.meta.url).pathname
       if (await Bun.file(asset).exists()) {
         return new Response(Bun.file(asset), {
-          headers: { "Content-Type": mimeFor(clean) },
+          headers: { "Content-Type": mimeFor(clean), "Cache-Control": "no-cache" },
         })
       }
       return json({ error: "Not found" }, 404)
     }
 
     return new Response(Bun.file(WWW_INDEX_PATH), {
-      headers: { "Content-Type": "text/html; charset=utf-8" },
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
     })
   },
 })
