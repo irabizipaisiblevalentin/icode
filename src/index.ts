@@ -55,6 +55,7 @@ import {
 import { startPayment, paymentStatus, paymentDebug, handleBillingWebhook, listBillingPayments } from "./billing"
 import { listPlans, savePlans } from "./accounts"
 import { getDesktopRuntimeConfig, getModelsConfigForAdmin, getPaymentConfigForAdmin, getAdminPaymentsSummary, saveModelsConfig, savePaymentConfig } from "./app-config"
+import { getModelCatalog } from "./model-catalog"
 
 const PORT = parseInt(process.env.PORT ?? "4097")
 const DASHBOARD_PATH = new URL("../public/index.html", import.meta.url).pathname
@@ -333,6 +334,9 @@ const server = Bun.serve({
       }
 
       // Models + fallback policy
+      if (path === "/v1/admin/models/catalog" && method === "GET") {
+        return json(await getModelCatalog())
+      }
       if (path === "/v1/admin/models" && method === "GET") {
         return json(await getModelsConfigForAdmin())
       }

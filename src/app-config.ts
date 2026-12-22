@@ -73,14 +73,14 @@ const DEFAULT_PAYMENT: PaymentProviderConfig = {
 
 const DEFAULT_MODELS: ModelEntry[] = [
   { id: "opencode/big-pickle", label: "Big Pickle", provider: "opencode", enabled: true },
-  { id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", label: "Nemotron 3 Nano Omni", provider: "nvidia", enabled: true, requiresApiKey: true, apiKeyEnv: "NVIDIA_API_KEY", apiKey: process.env.NVIDIA_API_KEY ?? "" },
+  { id: "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", label: "Nemotron 3 Nano Omni", provider: "nvidia", enabled: true, requiresApiKey: true, apiKeyEnv: "NVIDIA_API_KEY", apiKey: process.env.NVIDIA_API_KEY ?? "" },
   { id: "opencode/gpt-5-nano", label: "GPT-5 Nano (free router)", provider: "opencode", enabled: true },
 ]
 
 const DEFAULT_MODEL_POLICY: ModelPolicy = {
   defaultModel: "opencode/big-pickle",
-  fallbackOrder: ["opencode/big-pickle", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "opencode/gpt-5-nano"],
-  displayModels: ["opencode/big-pickle", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "opencode/gpt-5-nano"],
+  fallbackOrder: ["opencode/big-pickle", "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "opencode/gpt-5-nano"],
+  displayModels: ["opencode/big-pickle", "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "opencode/gpt-5-nano"],
   autoSwitchOnLimit: true,
 }
 
